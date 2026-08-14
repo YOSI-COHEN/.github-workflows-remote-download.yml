@@ -61,27 +61,26 @@ jobs:
         run: |
           mkdir -p downloads
           
-          # הכנת Cookies במידה והוזנו
-          if [ -n "$YOUTUBE_COOKIES" ]; then
-            echo "$YOUTUBE_COOKIES" | base64 -d > youtube-cookies.txt
-            chmod 600 youtube-cookies.txt
-            echo "Cookies מוכנים לשימוש."
-          fi
-
-          # הגדרת פרמטרים בסיסיים והתחזות ל-iOS/Android
+          # הגדרת פרמטרים בסיסיים להורדת אודיו
           YTDLP_ARGS=(
             "--yes-playlist"
             "--extract-audio"
             "--audio-format" "mp3"
             "--audio-quality" "0"
-            "--extractor-args" "youtube:player_client=ios,android"
             "--output" "downloads/%(title)s.%(ext)s"
             "--ignore-errors"
             "--no-abort-on-error"
           )
 
-          if [ -f "youtube-cookies.txt" ]; then
+          # בדיקה אם קיימות עוגיות ב-Secret
+          if [ -n "$YOUTUBE_COOKIES" ]; then
+            echo "$YOUTUBE_COOKIES" | base64 -d > youtube-cookies.txt
+            chmod 600 youtube-cookies.txt
+            echo "Cookies מוכנים לשימוש."
             YTDLP_ARGS+=("--cookies" "youtube-cookies.txt")
+          else
+            # במידה ואין עוגיות, ניסיון עקיפה מול יוטיוב דרך לקוח מובייל
+            YTDLP_ARGS+=("--extractor-args" "youtube:player_client=ios,android")
           fi
 
           echo "מתחיל הורדה מיוטיוב..."
