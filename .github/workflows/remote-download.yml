@@ -1,58 +1,108 @@
 name: Remote Download
+
 on:
   workflow_dispatch:
     inputs:
+      type:
+        description: 'סוג הורדה'
+        required: true
+        type: choice
+        options:
+          - direct
+          - youtube
+
       url:
-        description: 'קישור להורדה (קובץ ציבורי בלבד)'
+        description: 'קישור להורדה / קישור YouTube'
         required: true
+        type: string
+
       name:
-        description: 'שם הקובץ (כולל סיומת)'
-        required: true
+        description: 'שם הקובץ (רק בהורדה רגילה; ב-YouTube השם נלקח אוטומטית)'
+        required: false
+        type: string
 
 jobs:
   download_job:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Validate inputs
+
+      - name: Install dependencies
         run: |
-          # ולידציה בסיסית לשם הקובץ - מניעת path traversal
-          if [[ "${{ github.event.inputs.name }}" == *".."* || "${{ github.event.inputs.name }}" == *"/"* ]]; then
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+          python3 -m pip install --upgrade yt-dlp
+
+      - name: Validate filename
+        if: ${{ inputs.type == 'direct' }}
+        run: |
+          if [[ -z "${{ inputs.name }}" ]]; then
+            echo "חובה לתת שם קובץ בהורדה רגילה"
+            exit 1
+          fi
+
+          if [[ "${{ inputs.name }}" == *".."* || "${{ inputs.name }}" == *"/"* ]]; then
             echo "שם קובץ לא תקין"
             exit 1
           fi
 
-      - name: Download File
+      - name: Direct Download
+        if: ${{ inputs.type == 'direct' }}
         run: |
           set -euo pipefail
-          
+
           wget \
             --user-agent="Mozilla/5.0 (compatible; GitHubActionsBot/1.0)" \
             --tries=3 \
             --timeout=30 \
             --continue \
             --progress=dot:giga \
-            "${{ github.event.inputs.url }}" -O "${{ github.event.inputs.name }}"
+            "${{ inputs.url }}" \
+            -O "${{ inputs.name }}"
+
+      - name: YouTube to MP3
+        if: ${{ inputs.type == 'youtube' }}
+        run: |
+          set -euo pipefail
+
+          yt-dlp \
+            --no-playlist \
+            --extract-audio \
+            --audio-format mp3 \
+            --audio-quality 0 \
+            --restrict-filenames \
+            --output "%(title)s.%(ext)s" \
+            "${{ inputs.url }}"
 
       - name: Verify download
         run: |
-          if [ ! -s "${{ github.event.inputs.name }}" ]; then
-            echo "ההורדה נכשלה - הקובץ ריק או לא קיים"
+          echo "קבצים שנוצרו:"
+          ls -lah
+
+          if ! find . -maxdepth 1 -type f \( -name "*.mp3" -o -name "*.zip" -o -name "*.rar" -o -name "*.7z" -o -name "*.exe" -o -name "*.iso" \) | grep -q .; then
+            echo "לא נמצא קובץ שהורד"
             exit 1
           fi
-          echo "גודל הקובץ:"
-          ls -lh "${{ github.event.inputs.name }}"
-          echo "סוג הקובץ:"
-          file "${{ github.event.inputs.name }}"
 
-      - name: Generate checksum
+      - name: Generate checksums
         run: |
-          sha256sum "${{ github.event.inputs.name }}" > "${{ github.event.inputs.name }}.sha256"
+          for file in *.mp3 *.zip *.rar *.7z *.exe *.iso; do
+            if [ -f "$file" ]; then
+              sha256sum "$file" > "$file.sha256"
+            fi
+          done
 
       - name: Save to GitHub
         uses: actions/upload-artifact@v4
         with:
           name: downloaded-file
           path: |
-            ${{ github.event.inputs.name }}
-            ${{ github.event.inputs.name }}.sha256
+            *.mp3
+            *.zip
+            *.rar
+            *.7z
+            *.exe
+            *.iso
+            *.sha256
           retention-days: 7
