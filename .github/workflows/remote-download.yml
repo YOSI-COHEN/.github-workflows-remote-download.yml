@@ -64,23 +64,31 @@ jobs:
       - name: YouTube to MP3
         if: ${{ inputs.type == 'youtube' }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
 
           yt-dlp \
-            --no-playlist \
+            --yes-playlist \
             --extract-audio \
             --audio-format mp3 \
             --audio-quality 0 \
-            --restrict-filenames \
             --output "%(title)s.%(ext)s" \
-            "${{ inputs.url }}"
+            --ignore-errors \
+            --no-abort-on-error \
+            "${{ inputs.url }}" || true
 
       - name: Verify download
         run: |
           echo "קבצים שנוצרו:"
           ls -lah
 
-          if ! find . -maxdepth 1 -type f \( -name "*.mp3" -o -name "*.zip" -o -name "*.rar" -o -name "*.7z" -o -name "*.exe" -o -name "*.iso" \) | grep -q .; then
+          if ! find . -maxdepth 1 -type f -name "*.mp3" | grep -q . && \
+             ! find . -maxdepth 1 -type f \( \
+               -name "*.zip" \
+               -o -name "*.rar" \
+               -o -name "*.7z" \
+               -o -name "*.exe" \
+               -o -name "*.iso" \
+             \) | grep -q .; then
             echo "לא נמצא קובץ שהורד"
             exit 1
           fi
