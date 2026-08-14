@@ -66,22 +66,28 @@ jobs:
         run: |
           set -uo pipefail
 
+          mkdir -p downloads
+
           yt-dlp \
             --yes-playlist \
             --extract-audio \
             --audio-format mp3 \
             --audio-quality 0 \
-            --output "%(title)s.%(ext)s" \
+            --output "downloads/%(title)s.%(ext)s" \
             --ignore-errors \
             --no-abort-on-error \
-            "${{ inputs.url }}" || true
+            --verbose \
+            "${{ inputs.url }}"
+
+          echo "===== קבצים שנוצרו ====="
+          find downloads -maxdepth 1 -type f -print
 
       - name: Verify download
         run: |
           echo "קבצים שנוצרו:"
-          ls -lah
+          find . -maxdepth 2 -type f -print
 
-          if ! find . -maxdepth 1 -type f -name "*.mp3" | grep -q . && \
+          if ! find downloads -maxdepth 1 -type f -name "*.mp3" | grep -q . && \
              ! find . -maxdepth 1 -type f \( \
                -name "*.zip" \
                -o -name "*.rar" \
@@ -95,7 +101,11 @@ jobs:
 
       - name: Generate checksums
         run: |
-          for file in *.mp3 *.zip *.rar *.7z *.exe *.iso; do
+          find downloads -maxdepth 1 -type f -name "*.mp3" -print0 | while IFS= read -r -d '' file; do
+            sha256sum "$file" > "$file.sha256"
+          done
+
+          for file in *.zip *.rar *.7z *.exe *.iso; do
             if [ -f "$file" ]; then
               sha256sum "$file" > "$file.sha256"
             fi
@@ -106,7 +116,8 @@ jobs:
         with:
           name: downloaded-file
           path: |
-            *.mp3
+            downloads/*.mp3
+            downloads/*.sha256
             *.zip
             *.rar
             *.7z
