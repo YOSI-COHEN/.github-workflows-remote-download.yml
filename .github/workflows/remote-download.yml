@@ -27,12 +27,35 @@ jobs:
 
     steps:
 
+      # =========================================================
+      # התקנת תוכנות
+      # =========================================================
+
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-          python3 -m pip install --upgrade yt-dlp
+          python3 -m pip install --upgrade "yt-dlp[default]"
+
+      # =========================================================
+      # בדיקת גרסאות
+      # =========================================================
+
+      - name: Check dependencies
+        run: |
+          echo "===== yt-dlp ====="
+          yt-dlp --version
+
+          echo "===== ffmpeg ====="
+          ffmpeg -version | head -n 1
+
+          echo "===== Node ====="
+          node --version
+
+      # =========================================================
+      # בדיקת שם קובץ בהורדה רגילה
+      # =========================================================
 
       - name: Validate filename
         if: ${{ inputs.type == 'direct' }}
@@ -42,10 +65,16 @@ jobs:
             exit 1
           fi
 
-          if [[ "${{ inputs.name }}" == *".."* || "${{ inputs.name }}" == *"/"* ]]; then
+          if [[ "${{ inputs.name }}" == *".."* ||
+                "${{ inputs.name }}" == *"/"* ||
+                "${{ inputs.name }}" == *"\\"* ]]; then
             echo "שם קובץ לא תקין"
             exit 1
           fi
+
+      # =========================================================
+      # הורדה רגילה
+      # =========================================================
 
       - name: Direct Download
         if: ${{ inputs.type == 'direct' }}
@@ -61,55 +90,211 @@ jobs:
             "${{ inputs.url }}" \
             -O "${{ inputs.name }}"
 
-      - name: YouTube to MP3
+      # =========================================================
+      # הכנת תיקיית YouTube
+      # =========================================================
+
+      - name: Prepare YouTube
         if: ${{ inputs.type == 'youtube' }}
         run: |
           set -uo pipefail
 
           mkdir -p downloads
 
+          echo "תיקיית הורדות מוכנה:"
+          pwd
+          ls -lah
+
+      # =========================================================
+      # יצירת cookies אם הוגדר Secret
+      #
+      # יש ליצור ב-GitHub:
+      #
+      # Settings
+      # → Secrets and variables
+      # → Actions
+      # → New repository secret
+      #
+      # שם:
+      # YOUTUBE_COOKIES
+      #
+      # הערך צריך להיות Base64 של cookies.txt
+      # =========================================================
+
+      - name: Prepare YouTube cookies
+        if: ${{ inputs.type == 'youtube' && secrets.YOUTUBE_COOKIES != '' }}
+        env:
+          YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
+        run: |
+          set -euo pipefail
+
+          echo "$YOUTUBE_COOKIES" | base64 -d > youtube-cookies.txt
+
+          chmod 600 youtube-cookies.txt
+
+          echo "Cookies מוכנים לשימוש"
+
+      # =========================================================
+      # YouTube → MP3
+      # =========================================================
+
+      - name: YouTube to MP3
+        if: ${{ inputs.type == 'youtube' }}
+        env:
+          YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
+        run: |
+          set -uo pipefail
+
+          mkdir -p downloads
+
+          echo "===== מתחיל YouTube → MP3 ====="
+          echo "URL:"
+          echo "${{ inputs.url }}"
+          echo
+
+          YTDLP_ARGS=(
+            "--yes-playlist"
+            "--extract-audio"
+            "--audio-format" "mp3"
+            "--audio-quality" "0"
+            "--output" "downloads/%(title)s.%(ext)s"
+            "--ignore-errors"
+            "--no-abort-on-error"
+            "--verbose"
+          )
+
+          # אם קיים cookies.txt - משתמשים בו
+          if [ -f "youtube-cookies.txt" ]; then
+            echo "נמצא קובץ Cookies — משתמשים בו"
+            YTDLP_ARGS+=(
+              "--cookies"
+              "youtube-cookies.txt"
+            )
+          else
+            echo "לא הוגדר YOUTUBE_COOKIES"
+            echo "מנסה ללא Cookies"
+          fi
+
+          echo
+          echo "===== הפעלת yt-dlp ====="
+
           yt-dlp \
-            --yes-playlist \
-            --extract-audio \
-            --audio-format mp3 \
-            --audio-quality 0 \
-            --output "downloads/%(title)s.%(ext)s" \
-            --ignore-errors \
-            --no-abort-on-error \
-            --verbose \
+            "${YTDLP_ARGS[@]}" \
             "${{ inputs.url }}"
 
+          echo
           echo "===== קבצים שנוצרו ====="
-          find downloads -maxdepth 1 -type f -print
+
+          find downloads \
+            -maxdepth 1 \
+            -type f \
+            -print
+
+      # =========================================================
+      # בדיקת ההורדה
+      # =========================================================
 
       - name: Verify download
         run: |
-          echo "קבצים שנוצרו:"
+          set -euo pipefail
+
+          echo "===== כל הקבצים ====="
           find . -maxdepth 2 -type f -print
 
-          if ! find downloads -maxdepth 1 -type f -name "*.mp3" | grep -q . && \
-             ! find . -maxdepth 1 -type f \( \
-               -name "*.zip" \
-               -o -name "*.rar" \
-               -o -name "*.7z" \
-               -o -name "*.exe" \
-               -o -name "*.iso" \
-             \) | grep -q .; then
-            echo "לא נמצא קובץ שהורד"
-            exit 1
+          echo
+          echo "===== MP3 ====="
+
+          find downloads \
+            -maxdepth 1 \
+            -type f \
+            -name "*.mp3" \
+            -print
+
+          if [ "${{ inputs.type }}" = "youtube" ]; then
+
+            if ! find downloads \
+              -maxdepth 1 \
+              -type f \
+              -name "*.mp3" \
+              | grep -q .; then
+
+              echo
+              echo "לא נמצא קובץ MP3."
+              echo
+              echo "ייתכן ש-YouTube חסם את הבקשה."
+              echo "בדוק את הלוג של yt-dlp למעלה."
+              exit 1
+            fi
+
+          else
+
+            if ! find . \
+              -maxdepth 1 \
+              -type f \
+              \( \
+                -name "*.zip" \
+                -o -name "*.rar" \
+                -o -name "*.7z" \
+                -o -name "*.exe" \
+                -o -name "*.iso" \
+              \) \
+              | grep -q .; then
+
+              echo "לא נמצא קובץ שהורד"
+              exit 1
+            fi
+
           fi
+
+          echo
+          echo "ההורדה הצליחה."
+
+      # =========================================================
+      # יצירת SHA256
+      # =========================================================
 
       - name: Generate checksums
         run: |
-          find downloads -maxdepth 1 -type f -name "*.mp3" -print0 | while IFS= read -r -d '' file; do
-            sha256sum "$file" > "$file.sha256"
-          done
+          set -euo pipefail
 
-          for file in *.zip *.rar *.7z *.exe *.iso; do
-            if [ -f "$file" ]; then
+          if [ "${{ inputs.type }}" = "youtube" ]; then
+
+            find downloads \
+              -maxdepth 1 \
+              -type f \
+              -name "*.mp3" \
+              -print0 |
+            while IFS= read -r -d '' file; do
               sha256sum "$file" > "$file.sha256"
-            fi
-          done
+            done
+
+          else
+
+            for file in *.zip *.rar *.7z *.exe *.iso; do
+              if [ -f "$file" ]; then
+                sha256sum "$file" > "$file.sha256"
+              fi
+            done
+
+          fi
+
+      # =========================================================
+      # הצגת תוצאה
+      # =========================================================
+
+      - name: Show final files
+        run: |
+          echo "===== קבצים סופיים ====="
+
+          find . \
+            -maxdepth 2 \
+            -type f \
+            -print \
+            -exec ls -lh {} \;
+
+      # =========================================================
+      # שמירה כ-GitHub Artifact
+      # =========================================================
 
       - name: Save to GitHub
         uses: actions/upload-artifact@v4
@@ -124,4 +309,14 @@ jobs:
             *.exe
             *.iso
             *.sha256
+          if-no-files-found: error
           retention-days: 7
+
+      # =========================================================
+      # ניקוי Cookies
+      # =========================================================
+
+      - name: Remove YouTube cookies
+        if: always() && inputs.type == 'youtube'
+        run: |
+          rm -f youtube-cookies.txt
