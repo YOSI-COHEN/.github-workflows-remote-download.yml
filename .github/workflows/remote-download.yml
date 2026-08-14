@@ -1,0 +1,58 @@
+name: Remote Download
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'קישור להורדה (קובץ ציבורי בלבד)'
+        required: true
+      name:
+        description: 'שם הקובץ (כולל סיומת)'
+        required: true
+
+jobs:
+  download_job:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate inputs
+        run: |
+          # ולידציה בסיסית לשם הקובץ - מניעת path traversal
+          if [[ "${{ github.event.inputs.name }}" == *".."* || "${{ github.event.inputs.name }}" == *"/"* ]]; then
+            echo "שם קובץ לא תקין"
+            exit 1
+          fi
+
+      - name: Download File
+        run: |
+          set -euo pipefail
+          
+          wget \
+            --user-agent="Mozilla/5.0 (compatible; GitHubActionsBot/1.0)" \
+            --tries=3 \
+            --timeout=30 \
+            --continue \
+            --progress=dot:giga \
+            "${{ github.event.inputs.url }}" -O "${{ github.event.inputs.name }}"
+
+      - name: Verify download
+        run: |
+          if [ ! -s "${{ github.event.inputs.name }}" ]; then
+            echo "ההורדה נכשלה - הקובץ ריק או לא קיים"
+            exit 1
+          fi
+          echo "גודל הקובץ:"
+          ls -lh "${{ github.event.inputs.name }}"
+          echo "סוג הקובץ:"
+          file "${{ github.event.inputs.name }}"
+
+      - name: Generate checksum
+        run: |
+          sha256sum "${{ github.event.inputs.name }}" > "${{ github.event.inputs.name }}.sha256"
+
+      - name: Save to GitHub
+        uses: actions/upload-artifact@v4
+        with:
+          name: downloaded-file
+          path: |
+            ${{ github.event.inputs.name }}
+            ${{ github.event.inputs.name }}.sha256
+          retention-days: 7
