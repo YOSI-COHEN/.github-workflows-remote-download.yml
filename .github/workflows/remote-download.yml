@@ -26,10 +26,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Install dependencies (ffmpeg, nodejs & yt-dlp nightly)
+      - name: Install dependencies (ffmpeg, deno & yt-dlp)
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg nodejs
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg curl unzip
+          curl -fsSL https://deno.land/install.sh | sh
+          echo "$HOME/.deno/bin" >> $GITHUB_PATH
           python3 -m pip install --upgrade --pre "yt-dlp[default]"
 
       - name: Direct Download
