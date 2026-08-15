@@ -26,10 +26,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Install dependencies (ffmpeg & yt-dlp nightly)
+      - name: Install dependencies (ffmpeg, nodejs & yt-dlp nightly)
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg nodejs
           python3 -m pip install --upgrade --pre "yt-dlp[default]"
 
       - name: Direct Download
